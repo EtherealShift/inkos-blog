@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.1</version>
+        <version>4.2.1</version>
         <relativePath/>
     </parent>
 
@@ -33,9 +33,9 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
         <sa-token.version>1.46.0</sa-token.version>
-        <mybatis-plus.version>3.5.17</mybatis-plus.version>
+        <mybatis-plus.version>3.5.19</mybatis-plus.version>
         <lombok.version>1.18.48</lombok.version>
-        <springdoc.version>3.1.1</springdoc.version>
+        <springdoc.version>3.3.1</springdoc.version>
     </properties>
 
     <dependencyManagement>
