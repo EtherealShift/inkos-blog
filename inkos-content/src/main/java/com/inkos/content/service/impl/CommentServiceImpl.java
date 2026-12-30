@@ -23,12 +23,14 @@ import com.inkos.content.port.AuthorNameResolver;
 import com.inkos.content.service.CommentService;
 import com.inkos.content.vo.CommentAdminVO;
 import com.inkos.content.vo.CommentVO;
+import com.inkos.content.vo.RecentCommentVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -63,6 +65,15 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
     /** 生产环境打开审核：新评论默认待审，不出现在前台 */
     @Value("${inkos.comment.require-audit:false}")
     private boolean requireAudit;
+
+    /** 最近评论默认条数 */
+    private static final int RECENT_LIMIT = 5;
+
+    /** 最近评论条数硬上限，与其它公开 limit 接口保持一致 */
+    private static final int MAX_RECENT_LIMIT = 20;
+
+    /** 最近评论正文截断长度：列表里只需要看个开头，不必下发整段 */
+    private static final int RECENT_CONTENT_MAX_LENGTH = 80;
 
     @Override
     public List<CommentVO> tree(Long articleId, Long currentUserId) {
@@ -205,6 +216,72 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         return Math.toIntExact(count(new LambdaQueryWrapper<Comment>()
                 .eq(Comment::getArticleId, articleId)
                 .eq(Comment::getStatus, CommentStatus.APPROVED.getCode())));
+    }
+
+    @Override
+    public List<RecentCommentVO> listRecent(int limit) {
+        int size = limit <= 0 ? RECENT_LIMIT : Math.min(limit, MAX_RECENT_LIMIT);
+        List<Map<String, Object>> rows = baseMapper.selectRecentApproved(size);
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+
+        Set<Long> articleIds = rows.stream()
+                .map(row -> (Long) row.get("article_id"))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        // 只返回已发布、公开且未删除的文章；文章被下线/删除后，其评论不再出现在「最近评论」里
+        Map<Long, String> articleTitles = articleIds.isEmpty()
+                ? Map.of()
+                : articleMapper.selectList(new LambdaQueryWrapper<Article>()
+                                .in(Article::getId, articleIds)
+                                .eq(Article::getStatus, ArticleStatus.PUBLISHED.getCode())
+                                .eq(Article::getVisibility, 0))
+                        .stream()
+                        .collect(Collectors.toMap(Article::getId, Article::getTitle, (a, b) -> a));
+
+        // 评论人昵称：登录用户走 AuthorNameResolver，游客直接用 guest_name
+        Set<Long> userIds = rows.stream()
+                .map(row -> (Long) row.get("user_id"))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, String> authorNames = Map.of();
+        if (!userIds.isEmpty()) {
+            AuthorNameResolver resolver = authorNameResolverProvider.getIfAvailable();
+            if (resolver != null) {
+                Map<Long, String> resolved = resolver.resolveNames(userIds);
+                authorNames = resolved == null ? Map.of() : resolved;
+            }
+        }
+
+        Map<Long, String> finalAuthorNames = authorNames;
+        List<RecentCommentVO> result = new ArrayList<>(rows.size());
+        for (Map<String, Object> row : rows) {
+            Long articleId = (Long) row.get("article_id");
+            String articleTitle = articleTitles.get(articleId);
+            if (articleTitle == null) {
+                // 文章不可见（草稿/下线/删除）时跳过，剩余位置由下一条评论补上
+                continue;
+            }
+            Long userId = (Long) row.get("user_id");
+            result.add(new RecentCommentVO(
+                    (Long) row.get("id"),
+                    articleId,
+                    articleTitle,
+                    userId == null ? null : finalAuthorNames.get(userId),
+                    (String) row.get("guest_name"),
+                    truncateContent((String) row.get("content")),
+                    (LocalDateTime) row.get("create_time")));
+        }
+        return result;
+    }
+
+    /** 最近评论的正文截断：超长时截到上限并追加省略号 */
+    private String truncateContent(String content) {
+        if (content == null || content.length() <= RECENT_CONTENT_MAX_LENGTH) {
+            return content;
+        }
+        return content.substring(0, RECENT_CONTENT_MAX_LENGTH) + "…";
     }
 
     /** 计数用 GREATEST 兜底，避免并发或历史脏数据把评论数减成负数 */

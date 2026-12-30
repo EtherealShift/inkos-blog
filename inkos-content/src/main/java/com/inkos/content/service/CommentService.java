@@ -5,6 +5,7 @@ import com.inkos.content.dto.CommentForm;
 import com.inkos.content.dto.CommentQuery;
 import com.inkos.content.vo.CommentAdminVO;
 import com.inkos.content.vo.CommentVO;
+import com.inkos.content.vo.RecentCommentVO;
 
 import java.util.List;
 
@@ -42,4 +43,12 @@ public interface CommentService {
 
     /** 统计某篇文章已通过的评论数 */
     int countApproved(Long articleId);
+
+    /**
+     * 最近通过审核的评论，按创建时间倒序。
+     *
+     * @param limit 条数上限，超出 1~20 的取值会被收敛到边界
+     * @return 最近评论列表
+     */
+    List<RecentCommentVO> listRecent(int limit);
 }
