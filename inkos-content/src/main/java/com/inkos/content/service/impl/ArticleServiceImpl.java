@@ -23,6 +23,7 @@ import com.inkos.content.entity.Tag;
 import com.inkos.content.mapper.ArticleMapper;
 import com.inkos.content.mapper.ArticleTagMapper;
 import com.inkos.content.mapper.CategoryMapper;
+import com.inkos.content.mapper.CommentMapper;
 import com.inkos.content.mapper.TagMapper;
 import com.inkos.content.port.AuthorNameResolver;
 import com.inkos.content.port.CurrentUserProvider;
@@ -30,6 +31,7 @@ import com.inkos.content.service.ArticleService;
 import com.inkos.content.vo.ArticleListVO;
 import com.inkos.content.vo.ArticleVO;
 import com.inkos.content.vo.SearchResultVO;
+import com.inkos.content.vo.SiteStatsVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -77,6 +79,15 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
     /** 相关文章条数硬上限：limit 来自外部入参，必须收敛，否则一次请求就能拉走整张表 */
     private static final int MAX_RELATED_LIMIT = 20;
 
+    /** 热门文章默认条数 */
+    private static final int HOT_LIMIT = 5;
+
+    /** 热门/随机等前台榜单条数硬上限，与相关文章保持一致 */
+    private static final int MAX_HOT_LIMIT = 20;
+
+    /** 点赞数在热门排序中的权重：一次点赞等价于 10 次浏览 */
+    private static final int LIKE_WEIGHT = 10;
+
     /**
      * 排序字段白名单：外部传入的 orderBy 只能命中这里，
      * 未命中一律退回默认排序。
@@ -94,6 +105,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
     private final ArticleTagMapper articleTagMapper;
     private final TagMapper tagMapper;
     private final CategoryMapper categoryMapper;
+    private final CommentMapper commentMapper;
 
     /**
      * 作者名称解析端口。
@@ -167,6 +179,48 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
                 .map(vo -> new SearchResultVO(vo, vo.id() == null ? null : snippets.get(vo.id())))
                 .toList();
         return PageResult.of(records, page.getTotal(), page.getCurrent(), page.getSize());
+    }
+
+    @Override
+    public List<ArticleListVO> listHot(int limit) {
+        int size = limit <= 0 ? HOT_LIMIT : Math.min(limit, MAX_HOT_LIMIT);
+        List<Article> articles = baseMapper.selectHotPublished(size);
+        return toListVos(articles);
+    }
+
+    @Override
+    public ArticleListVO randomPublished() {
+        Article article = baseMapper.selectRandomPublished();
+        if (article == null) {
+            return null;
+        }
+        List<ArticleListVO> vos = toListVos(List.of(article));
+        return vos.isEmpty() ? null : vos.get(0);
+    }
+
+    @Override
+    public SiteStatsVO siteStats() {
+        long articleCount = baseMapper.selectCount(new LambdaQueryWrapper<Article>()
+                .eq(Article::getStatus, ArticleStatus.PUBLISHED.getCode())
+                .eq(Article::getVisibility, 0));
+        Map<String, Object> engagement = baseMapper.sumPublishedEngagement();
+        long totalViews = engagement == null ? 0L : toLong(engagement.get("totalViews"));
+        long totalLikes = engagement == null ? 0L : toLong(engagement.get("totalLikes"));
+        return new SiteStatsVO(
+                articleCount,
+                categoryMapper.countAll(),
+                tagMapper.countAll(),
+                commentMapper.countApproved(),
+                totalViews,
+                totalLikes);
+    }
+
+    /** 聚合列在驱动里可能是 Long / BigInteger / BigDecimal，统一转 long */
+    private static long toLong(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        return value == null ? 0L : Long.parseLong(value.toString());
     }
 
     @Override

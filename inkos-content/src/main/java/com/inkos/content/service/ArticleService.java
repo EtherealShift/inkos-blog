@@ -6,6 +6,7 @@ import com.inkos.content.dto.ArticleQuery;
 import com.inkos.content.vo.ArticleListVO;
 import com.inkos.content.vo.ArticleVO;
 import com.inkos.content.vo.SearchResultVO;
+import com.inkos.content.vo.SiteStatsVO;
 
 import java.util.Collection;
 import java.util.List;
@@ -123,6 +124,28 @@ public interface ArticleService {
      * @return 带命中片段的检索结果
      */
     PageResult<SearchResultVO> search(ArticleQuery query);
+
+    /**
+     * 热门文章：已发布、公开文章按「浏览量 + 点赞数 * 权重」倒序。
+     *
+     * @param limit 条数上限，超出 1~20 的取值会被收敛到边界
+     * @return 文章列表
+     */
+    List<ArticleListVO> listHot(int limit);
+
+    /**
+     * 随机取一篇已发布、公开文章。
+     *
+     * @return 随机文章；没有可展示的文章时返回 null
+     */
+    ArticleListVO randomPublished();
+
+    /**
+     * 站点统计：文章数只统计已发布且公开的文章。
+     *
+     * @return 站点统计
+     */
+    SiteStatsVO siteStats();
 
     /**
      * 按 id 批量取已发布文章的列表视图，保持传入顺序。

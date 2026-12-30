@@ -8,13 +8,16 @@ import com.inkos.common.util.StrUtils;
 import com.inkos.content.dto.ArticleQuery;
 import com.inkos.content.service.ArticleService;
 import com.inkos.content.service.CategoryService;
+import com.inkos.content.service.CommentService;
 import com.inkos.content.service.QuoteService;
 import com.inkos.content.service.TagService;
 import com.inkos.content.vo.ArticleListVO;
 import com.inkos.content.vo.ArticleVO;
 import com.inkos.content.vo.CategoryVO;
 import com.inkos.content.vo.QuoteVO;
+import com.inkos.content.vo.RecentCommentVO;
 import com.inkos.content.vo.SearchResultVO;
+import com.inkos.content.vo.SiteStatsVO;
 import com.inkos.content.vo.TagVO;
 import com.inkos.framework.security.SecurityUtils;
 import io.swagger.v3.oas.annotations.Operation;
@@ -41,9 +44,12 @@ import java.util.List;
 public class PublicContentController {
 
     private static final int DEFAULT_RELATED_LIMIT = 5;
+    private static final int DEFAULT_HOT_LIMIT = 5;
+    private static final int DEFAULT_RECENT_COMMENT_LIMIT = 5;
 
     private final ArticleService articleService;
     private final CategoryService categoryService;
+    private final CommentService commentService;
     private final TagService tagService;
     private final QuoteService quoteService;
 
@@ -64,6 +70,31 @@ public class PublicContentController {
     public Result<List<ArticleListVO>> related(@PathVariable Long id,
                                                @RequestParam(defaultValue = "" + DEFAULT_RELATED_LIMIT) int limit) {
         return Result.ok(articleService.listRelated(id, limit));
+    }
+
+    @Operation(summary = "站点统计", description = "只统计已发布文章：文章数 / 分类数 / 标签数 / 评论数 / 总浏览量 / 总点赞数")
+    @GetMapping("/stats")
+    public Result<SiteStatsVO> stats() {
+        return Result.ok(articleService.siteStats());
+    }
+
+    @Operation(summary = "热门文章", description = "按浏览量 + 点赞加权倒序，limit 取值 1-20")
+    @GetMapping("/articles/hot")
+    public Result<List<ArticleListVO>> hot(@RequestParam(defaultValue = "" + DEFAULT_HOT_LIMIT) int limit) {
+        return Result.ok(articleService.listHot(limit));
+    }
+
+    @Operation(summary = "随机文章", description = "随机返回一篇已发布文章；没有文章时 data 为 null")
+    @GetMapping("/articles/random")
+    public Result<ArticleListVO> random() {
+        return Result.ok(articleService.randomPublished());
+    }
+
+    @Operation(summary = "最近评论", description = "按创建时间倒序返回已通过审核的评论，正文超长时截断")
+    @GetMapping("/comments/recent")
+    public Result<List<RecentCommentVO>> recentComments(
+            @RequestParam(defaultValue = "" + DEFAULT_RECENT_COMMENT_LIMIT) int limit) {
+        return Result.ok(commentService.listRecent(limit));
     }
 
     @Operation(summary = "分类树")
